@@ -5,6 +5,7 @@ Lancer l'outil:
 Il faut Python 3 et pygame 
 
 pip install pygame
+
 python cryptobox_interface.py
 
 Organisation du code:

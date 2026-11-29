@@ -1,8 +1,8 @@
 """CryptoBox - interface : fenêtre pygame, dessin et gestion des événements."""
-import math, time
+import math, textwrap, time
 import pygame
 from cryptobox_fonctions import (A, CH_MSG, CH_SUB, CH_COL, SPIN, lettres, etat_cle, cle_valide,
-                                 build_plan, chiffrer, crack_state, couches)
+                                 build_plan, chiffrer, crack_state, couches, vigcrack_state)
 
 W, H = 940, 620
 CY, MG, GR = (0, 229, 255), (255, 43, 214), (57, 255, 136)
@@ -10,12 +10,18 @@ BG, DIM, TXT = (7, 11, 22), (20, 34, 60), (216, 246, 255)
 GREY, LINE = (127, 163, 184), (40, 70, 110)
 SCAN = (150, 170, 190)
 ERR = (255, 90, 90)
+SEL_BG = (0, 90, 160)       # fond de la sélection (Ctrl+A)
 TINT_IN, TINT_OUT, TINT_DONE = (90, 15, 80), (10, 90, 45), (8, 40, 25)
 
-ALGOS = ["César", "Substitution", "Transposition", "Challenge"]
-KEY_LABEL = ["Décalage", "Clé", "Clé", "Décalage"]
-KEY_NAME = ["décalage", "clé", "clé", "décalage"]
+ALGOS = ["César", "Substitution", "Transposition", "Challenge", "Vigenère", "Casseur Vig."]
+AVEC_CLE = (1, 2, 4)        # onglets qui ont un champ de clé saisi au clavier
+KEY_LABEL = ["Décalage", "Clé", "Clé", "Décalage", "Clé", "Longueur"]
+KEY_NAME = ["décalage", "clé", "clé", "décalage", "clé", "longueur"]
 DEMO_TXT = "Bonjour CryptoBox"
+# Texte de démonstration du casseur : du français chiffré avec Vigenère (clé SECRET)
+DEMO_VIG = "".join([        # liste + join : reste une chaîne même si un formateur ajoute des virgules
+
+])
 
 
 def ease(p):
@@ -234,18 +240,149 @@ def draw_layers(surf, f_xs, f_mid, msg, key, locked, sub, col):
             y += gap
 
 
-def draw_key_box(surf, f_sm, f_xs, rect, label, val, actif, erreur, curseur):
-    """Champ de saisie d'une clé du challenge."""
+def draw_vigenere(surf, f_sm, f_mid, cx, cy, plan, el, act):
+    """Trois rangées alignées : texte, lettre de clé (qui n'avance que sur les lettres), résultat."""
+    t, keys, steps = plan["t"], plan["keys"], plan["steps"]
+    n = len(t)
+    if n == 0:
+        return
+    cell = min(22, 440 // n)
+    x0 = cx - n * cell // 2
+    ys = {"in": cy - 50, "key": cy, "out": cy + 50}
+    enc = plan["mode"] == 1
+    for nom, lib, col in (("in", "TEXTE" if enc else "CHIFFRÉ", MG), ("key", "CLÉ " + plan["mot"], CY),
+                          ("out", "CHIFFRÉ" if enc else "CLAIR", GR)):
+        blit_center(surf, f_sm, lib, col, (cx, ys[nom] - 24))
+    for idx, ch in enumerate(t):
+        x = x0 + idx * cell + cell // 2
+        en_cours = act is not None and act["inp"] == idx
+        if en_cours:
+            pygame.draw.rect(surf, TINT_IN, (x - cell // 2, ys["in"] - 14, cell, 128), border_radius=4)
+        blit_center(surf, f_sm, ch, TXT, (x, ys["in"]))
+        if keys[idx]:
+            blit_center(surf, f_sm, keys[idx], CY, (x, ys["key"]))
+        st = steps[idx]
+        if el >= st["s"] + st["d"] and st["out"] is not None:
+            blit_center(surf, f_sm, st["out"], GR, (x, ys["out"]))
+    if act is not None and act["i"] is not None:
+        sg = "+" if enc else "-"
+        ki = A.index(act["kl"])
+        blit_center(surf, f_sm, f"{A[act['i']]}({act['i']}) {sg} {act['kl']}({ki}) = {A[act['j']]}({act['j']})",
+                    MG, (cx, cy + 112))
+        if (act["i"] + (ki if enc else -ki)) not in range(26):
+            blit_center(surf, f_sm, "mod 26", GREY, (cx, cy + 134))
+
+
+def draw_btn(surf, font, rect, label, mouse, col, enabled=True):
+    """Bouton simple avec survol."""
+    if enabled and rect.collidepoint(mouse):
+        pygame.draw.rect(surf, (0, 40, 30) if col == GR else (50, 10, 45), rect, border_radius=6)
+    pygame.draw.rect(surf, col if enabled else DIM, rect, 1, border_radius=6)
+    blit_center(surf, font, label, col if enabled else DIM, rect.center)
+
+
+def draw_texte_panel(surf, f_sm, f_xs, titre, texte, scroll, col, sel=False):
+    """Zone de lecture sur toute la largeur : le texte ENTIER, à faire défiler (molette, PgUp/PgDn, Début/Fin).
+    Renvoie le défilement corrigé (pour ne pas dépasser le début ou la fin)."""
+    rect = pygame.Rect(60, 122, 820, 282)
+    cw = f_sm.size("M")[0]
+    lignes = textwrap.wrap(texte, max(10, (rect.w - 44) // cw)) or [""]
+    vis = (rect.h - 16) // 22
+    scroll = max(0, min(scroll, max(0, len(lignes) - vis)))
+    blit_center(surf, f_sm, titre, col, (W // 2, 112))
+    pygame.draw.rect(surf, (0, 0, 0), rect, border_radius=8)
+    pygame.draw.rect(surf, col, rect, 1, border_radius=8)
+    for n, l in enumerate(lignes[scroll:scroll + vis]):
+        if sel and texte:
+            pygame.draw.rect(surf, SEL_BG, (rect.x + 12, rect.y + 6 + n * 22, f_sm.size(l)[0] + 4, 20))
+        surf.blit(f_sm.render(l, True, TXT), (rect.x + 14, rect.y + 8 + n * 22))
+    if len(lignes) > vis:                                  # barre de défilement + position
+        haut = rect.h - 16
+        thumb = max(20, haut * vis // len(lignes))
+        y = rect.y + 8 + (haut - thumb) * scroll // (len(lignes) - vis)
+        pygame.draw.rect(surf, DIM, (rect.right - 12, rect.y + 8, 4, haut), border_radius=2)
+        pygame.draw.rect(surf, col, (rect.right - 12, y, 4, thumb), border_radius=2)
+        pos = f_xs.render(f"lignes {scroll + 1}-{min(len(lignes), scroll + vis)} / {len(lignes)}", True, GREY)
+        surf.blit(pos, (rect.right - pos.get_width(), rect.bottom + 6))
+    return scroll
+
+
+def draw_vig_essais(surf, f_xs, f_sm, an, idx, locked):
+    """Longueur inconnue : un essai par ligne (L, clé trouvée, début du texte déchiffré)."""
+    ess = an["essais"]
+    if locked:
+        blit_center(surf, f_sm, f"LONGUEUR TROUVÉE · L = {an['L']}", GR, (700, 112))
+    else:
+        blit_center(surf, f_sm, f"TEST · L = {ess[max(idx, 0)]['L']}", MG, (700, 112))
+    for i in range(len(ess) if locked else idx + 1):
+        e = ess[i]
+        y = 134 + i * 24
+        rect = pygame.Rect(480, y - 2, 400, 21)
+        if locked and i == an["best"]:
+            pygame.draw.rect(surf, TINT_OUT, rect)
+            color = GR
+        elif i == idx and not locked:
+            pygame.draw.rect(surf, TINT_IN, rect)
+            color = TXT
+        else:
+            color = GREY
+        surf.blit(f_xs.render(f"L={e['L']:<2} {e['key']:<10} {e['text'][:24]}", True, color), (486, y))
+
+
+def draw_vig_colonnes(surf, f_xs, f_sm, an, idx, frac, n_cle):
+    """Une colonne à la fois : histogramme des lettres, la plus fréquente est un E chiffré."""
+    L, col = an["L"], an["cols"][idx]
+    blit_center(surf, f_sm, f"COLONNE {idx + 1} / {L}", MG, (700, 112))
+    base, hmax, x0 = 262, 110, 700 - 26 * 14 // 2
+    mx = max(col["counts"]) or 1
+    grow = ease(min(1.0, frac / 0.45))
+    top = A.index(col["freq"])
+    montre = frac >= 0.45
+    for i, c in enumerate(A):
+        h = int(hmax * col["counts"][i] / mx * grow)
+        x = x0 + i * 14
+        pygame.draw.rect(surf, MG if (i == top and montre) else (0, 110, 130), (x, base - h, 11, h))
+        blit_center(surf, f_xs, c, MG if (i == top and montre) else GREY, (x + 5, base + 11))
+    if montre:
+        xe = x0 + A.index("E") * 14 + 5
+        pygame.draw.polygon(surf, GR, [(xe - 4, base + 25), (xe + 4, base + 25), (xe, base + 19)])
+        blit_center(surf, f_sm, f"{col['freq']} (le plus fréquent) - E = {col['shift']}", TXT, (700, 306))
+    if frac >= 0.7:
+        blit_center(surf, f_sm, f"lettre de clé : {col['key']}", GR, (700, 330))
+    cle = " ".join(an["cle"][j] if j < n_cle else "_" for j in range(L))
+    blit_center(surf, f_sm, "CLÉ : " + cle, GR if n_cle >= L else CY, (700, 372))
+
+
+def draw_vig_fin(surf, f_sm, an, rev):
+    """Fin : le texte déchiffré apparaît lettre par lettre, avec la clé trouvée."""
+    blit_center(surf, f_sm, "TEXTE DÉCHIFFRÉ", GR, (700, 112))
+    lignes = textwrap.wrap(an["clair"][:320], 40)[:10]
+    reste = int(sum(len(l) for l in lignes) * rev)
+    for n, l in enumerate(lignes):
+        if reste <= 0:
+            break
+        surf.blit(f_sm.render(l[:reste], True, TXT), (500, 138 + n * 22))
+        reste -= len(l)
+    blit_center(surf, f_sm, f"CLÉ : {an['cle']}  ·  L = {an['L']}", GR, (700, 386))
+
+
+def draw_key_box(surf, f_sm, f_xs, rect, label, val, actif, erreur, curseur, sel=False):
+    """Champ de saisie d'une clé du challenge (sel = tout le contenu est sélectionné)."""
     pygame.draw.rect(surf, (0, 0, 0), rect, border_radius=6)
     pygame.draw.rect(surf, ERR if erreur else (MG if actif else LINE), rect, 1, border_radius=6)
     surf.blit(f_xs.render(label, True, MG if actif else GREY), (rect.x + 10, rect.y + 7))
+    if sel and val:
+        pygame.draw.rect(surf, SEL_BG, (rect.x + 78, rect.y + 2, f_sm.size(val)[0] + 4, 20))
     surf.blit(f_sm.render(val + ("_" if curseur else ""), True, TXT), (rect.x + 80, rect.y + 4))
 
 
 # ---------- Interface : onglets + boutons + champ clé ----------
-TAB_RECTS = [pygame.Rect(60 + i * 207, 72, 199, 32) for i in range(4)]
+TAB_RECTS = [pygame.Rect(60 + i * 138, 72, 130, 32) for i in range(6)]
 BRUTE_BTN = pygame.Rect(470, 432, 200, 28)     # bouton FORCE BRUTE (onglet César, déchiffrement)
 MODE_BTN = pygame.Rect(680, 432, 200, 28)
+COPY_KEY_BTN = pygame.Rect(470, 432, 200, 28)  # casseur Vigenère : copier la clé
+COPY_TXT_BTN = pygame.Rect(680, 432, 200, 28)  # casseur Vigenère : copier tout le texte déchiffré
+PASTE_BTN = pygame.Rect(680, 432, 200, 28)     # casseur Vigenère : coller le texte à casser
 KEY_BOX = pygame.Rect(170, 430, 490, 30)       # champ de saisie de la clé (substitution / transposition)
 INPUT_BOX = pygame.Rect(60, 470, 820, 44)
 OUT_BOX = pygame.Rect(60, 530, 820, 50)
@@ -317,7 +454,10 @@ def draw_brute_btn(surf, font, actif, mouse, enabled):
 
 def main():
     pygame.init()
-    screen = pygame.display.set_mode((W, H))
+    try:                                   # fenêtre agrandissable : le contenu suit (F11 = plein écran)
+        screen = pygame.display.set_mode((W, H), pygame.SCALED | pygame.RESIZABLE)
+    except pygame.error:
+        screen = pygame.display.set_mode((W, H))
     pygame.display.set_caption("CryptoBox")
     try:
         pygame.scrap.init()
@@ -330,13 +470,18 @@ def main():
     f_xs = pygame.font.SysFont("consolas,couriernew,monospace", 12)
 
     texte, k, mode, algo = "Bonjour CryptoBox", 3, 1, 0   # mode : 1 = chiffrer, -1 = déchiffrer
-    cles = {1: "QWERTYUIOPASDFGHJKLZXCVBNM", 2: "PORTE",     # clé saisie pour chaque algo à clé
+    lv = 0                           # casseur Vigenère : longueur de clé (0 = inconnue, essaie 2 à 10)
+    cles = {1: "QWERTYUIOPASDFGHJKLZXCVBNM", 2: "PORTE", 4: "CLE",     # clé saisie pour chaque algo à clé
             "sub": CH_SUB, "col": CH_COL}                    # clés du challenge (couches 2 et 1)
     focus, flash = "texte", -9.0                           # champ qui reçoit le clavier · erreur clé
+    sel = None                       # champ entièrement sélectionné (Ctrl+A) : "texte", "cle", "sub", "col" ou None
     brute = False                    # César déchiffrement : True = tableau des 25 clés
     state, t0 = "idle", 0.0          # idle · absorb · process · done
     result, shown = "", ""
     flies, ay = [], 0.0
+    texte_clair = ""                 # casseur Vigenère : texte déchiffré complet (pour le copier)
+    scroll, sk = 0, None             # défilement de la zone de lecture · ce qui l'a remis à 0
+    copie = {"cle": -9.0, "txt": -9.0}   # instant du dernier clic sur COPIER (message « COPIÉ ! »)
 
     while True:
         now = time.time()
@@ -348,23 +493,39 @@ def main():
             if e.type == pygame.QUIT:
                 pygame.quit(); return
 
+            if e.type == pygame.MOUSEWHEEL and algo == 5:
+                scroll -= e.y * 3
+
             # ----- clics : onglets, boutons, choix du champ -----
             if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and libre:
+                sel = None                                # un clic annule la sélection
                 for i, r in enumerate(TAB_RECTS):
                     if r.collidepoint(e.pos) and i != algo:
                         ancien = algo
                         algo, state, shown, result = i, "idle", "", ""
-                        if algo == 3:
+                        if algo in (3, 5):
                             mode = -1
-                            texte = CH_MSG                 # le message intercepté du challenge
+                            texte = CH_MSG if algo == 3 else DEMO_VIG   # message du challenge / texte à casser
                         else:
-                            if ancien == 3:
+                            if ancien in (3, 5):
                                 mode = 1
-                            if texte == CH_MSG:
+                            if texte in (CH_MSG, DEMO_VIG):
                                 texte = DEMO_TXT
-                        if not (algo in (1, 2) and focus == "cle"):
+                            texte = texte[:22]
+                        if not (algo in AVEC_CLE and focus == "cle"):
                             focus = "texte"
-                if MODE_BTN.collidepoint(e.pos) and algo != 3:
+                if algo == 5:
+                    if state == "done" and COPY_KEY_BTN.collidepoint(e.pos):
+                        copier(result)
+                        copie["cle"] = now
+                    elif state == "done" and COPY_TXT_BTN.collidepoint(e.pos):
+                        copier(texte_clair)
+                        copie["txt"] = now
+                    elif state != "done" and PASTE_BTN.collidepoint(e.pos):
+                        col = coller()[:4000]
+                        if col:
+                            texte, state, shown = col, "idle", ""
+                if MODE_BTN.collidepoint(e.pos) and algo not in (3, 5):
                     if state == "done" and result:
                         texte = result[:22]       # le résultat devient la nouvelle entrée
                     mode = -mode
@@ -372,7 +533,7 @@ def main():
                 if algo == 0 and mode == -1 and BRUTE_BTN.collidepoint(e.pos):
                     brute = not brute             # disque <-> tableau des 25 clés
                     state, shown = "idle", ""
-                if algo in (1, 2) and KEY_BOX.collidepoint(e.pos):
+                if algo in AVEC_CLE and KEY_BOX.collidepoint(e.pos):
                     focus = "cle"
                 elif algo == 3 and SUB_BOX.collidepoint(e.pos):
                     focus = "sub"
@@ -383,16 +544,28 @@ def main():
 
             # ----- clavier -----
             if e.type == pygame.KEYDOWN:
-                eff = -1 if algo == 3 else mode
+                if e.key == pygame.K_F11:
+                    pygame.display.toggle_fullscreen()
+                if e.key in (pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_LCTRL, pygame.K_RCTRL,
+                             pygame.K_LALT, pygame.K_RALT, pygame.K_LMETA, pygame.K_RMETA,
+                             pygame.K_CAPSLOCK):
+                    continue                              # une touche de modification seule ne change rien
+                eff = -1 if algo in (3, 5) else mode
                 cle = cles.get(algo, "")
-                kc = (algo if (algo in (1, 2) and focus == "cle")
+                kc = (algo if (algo in AVEC_CLE and focus == "cle")
                       else focus if (algo == 3 and focus in ("sub", "col")) else None)
                 cle_act = cles[kc] if kc is not None else ""     # contenu du champ de clé actif
                 ctrl = e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META)
                 dans_cle = kc is not None
-                if ctrl and e.key == pygame.K_c:          # Ctrl+C : résultat affiché, sinon champ actif
+                cible = focus if dans_cle else "texte"           # champ qui reçoit le clavier
+                tout = sel == cible                              # ce champ est-il entièrement sélectionné ?
+                if ctrl and e.key == pygame.K_a:                 # Ctrl+A : tout sélectionner
+                    if libre:
+                        sel = cible
+                elif ctrl and e.key == pygame.K_c:        # Ctrl+C : résultat affiché, sinon champ actif
                     if state == "done" and result:
-                        copier(result)
+                        copier(texte_clair if algo == 5 else result)
+                        copie["txt"] = now
                     else:
                         champ = cle_act if dans_cle else texte
                         if champ:
@@ -407,6 +580,7 @@ def main():
                             else:
                                 texte = ""
                             state, shown = ("idle", "") if state == "done" else (state, shown)
+                        sel = None
                     else:                                 # Ctrl+V : remplace le contenu du champ actif
                         col = coller()
                         if dans_cle:
@@ -414,21 +588,26 @@ def main():
                             if col:
                                 cles[kc] = col
                         else:
-                            col = col[:22]
+                            col = col[:4000 if algo == 5 else 22]
                             if col:
                                 texte = col
                         if col and state == "done":
                             state, shown = "idle", ""
+                        sel = None
+                elif ctrl:
+                    pass                                  # autres raccourcis Ctrl : on ne tape rien
                 elif not libre:
                     if e.key == pygame.K_RETURN:          # passer l'animation
                         state, shown = "done", result
                 elif e.key == pygame.K_TAB:               # change de champ : texte -> clé(s)
-                    if algo in (1, 2):
+                    sel = None
+                    if algo in AVEC_CLE:
                         focus = "cle" if focus == "texte" else "texte"
                     elif algo == 3:
                         ordre_f = ["texte", "sub", "col"]
                         focus = ordre_f[(ordre_f.index(focus) + 1) % 3] if focus in ordre_f else "texte"
                 elif e.key == pygame.K_RETURN:
+                    sel = None
                     if not texte.strip():
                         pass
                     elif algo == 3 and not lettres(cles["sub"]):
@@ -439,43 +618,54 @@ def main():
                         flash = now                       # clé manquante : le champ clignote en rouge
                         focus = "cle"
                     else:
-                        p0 = build_plan(algo, texte, k, eff, cle, (cles["sub"], cles["col"]))
+                        p0 = build_plan(algo, texte, lv if algo == 5 else k, eff, cle, (cles["sub"], cles["col"]))
                         result = (p0["cands"][p0["best"]]["text"] if p0["kind"] == "crack"
+                                  else p0["an"]["cle"] if p0["kind"] == "vigcrack"
                                   else chiffrer(algo, texte, k, cle, eff))
+                        texte_clair = p0["an"]["clair"] if p0["kind"] == "vigcrack" else ""
                         state, t0 = "absorb", now
-                        flies = [{"c": c, "x": 60 + i * 16, "d": i * 0.05} for i, c in enumerate(texte)]
+                        flies = [{"c": c, "x": 60 + i * 16, "d": i * 0.05} for i, c in enumerate(texte[:22])]
                 else:
                     changed = True
                     if dans_cle:
-                        if e.key == pygame.K_BACKSPACE:
-                            cles[kc] = cle_act[:-1]
+                        if e.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                            cles[kc] = "" if tout else cle_act[:-1]      # sélection : tout effacer
                         else:
                             ajout = lettres(e.unicode) if e.unicode else ""
-                            if ajout and len(cle_act) < 26:
-                                cles[kc] = (cle_act + ajout)[:26]
+                            base = "" if tout else cle_act               # taper remplace la sélection
+                            if ajout and len(base) < 26:
+                                cles[kc] = (base + ajout)[:26]
                             else:
                                 changed = False
-                    elif e.key == pygame.K_BACKSPACE:
-                        texte = texte[:-1]
+                    elif e.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                        texte = "" if tout else texte[:-1]               # sélection : tout effacer
                     elif e.key in (pygame.K_UP, pygame.K_DOWN):
                         if eff == 1 and algo == 0:         # le décalage César se règle avec ↑/↓
                             k = min(25, k + 1) if e.key == pygame.K_UP else max(1, k - 1)
+                        elif algo == 5:                    # longueur de clé : auto, 2, 3, ... 20
+                            lv = (2 if lv == 0 else min(20, lv + 1)) if e.key == pygame.K_UP else (0 if lv <= 2 else lv - 1)
                         else:
                             changed = False
-                    elif e.unicode and e.unicode.isprintable() and len(texte) < 22:
-                        texte += e.unicode
+                    elif algo == 5 and e.key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN, pygame.K_HOME, pygame.K_END):
+                        scroll = {pygame.K_PAGEUP: scroll - 10, pygame.K_PAGEDOWN: scroll + 10,
+                                  pygame.K_HOME: 0, pygame.K_END: 10 ** 6}[e.key]
+                        changed = False
+                    elif e.unicode and e.unicode.isprintable() and len("" if tout else texte) < (4000 if algo == 5 else 22):
+                        texte = ("" if tout else texte) + e.unicode      # taper remplace la sélection
                     else:
                         changed = False
-                    if changed and state == "done":
-                        state, shown = "idle", ""
+                    if changed:
+                        sel = None
+                        if state == "done":
+                            state, shown = "idle", ""
 
-        eff_mode = -1 if algo == 3 else mode
+        eff_mode = -1 if algo in (3, 5) else mode
         cle = cles.get(algo, "")
-        plan = build_plan(algo, texte, k, eff_mode, cle, (cles["sub"], cles["col"]))
+        plan = build_plan(algo, texte, lv if algo == 5 else k, eff_mode, cle, (cles["sub"], cles["col"]))
         montre_brute = algo == 0 and eff_mode == -1       # le bouton FORCE BRUTE est visible
 
         # ----- machine à états -----
-        if state == "absorb" and now - t0 > 0.9 + len(texte) * 0.05:
+        if state == "absorb" and now - t0 > 0.9 + min(len(texte), 22) * 0.05:
             state, t0 = "process", now
         if state == "process" and now - t0 >= plan["total"]:
             state, shown = "done", result
@@ -483,6 +673,8 @@ def main():
             k = plan["cands"][plan["best"]]["key"]          # on retient la clé trouvée
 
         tt = (now - t0) if state == "process" else (1e9 if state == "done" else -1.0)
+        if sk != (algo, texte, lv, state):
+            scroll, sk = 0, (algo, texte, lv, state)
         act = None
         if state == "process":
             for st in plan["steps"]:
@@ -490,6 +682,7 @@ def main():
                     act = dict(st, p=(tt - st["s"]) / st["d"])
                     break
         cs = crack_state(plan, tt) if plan["kind"] == "crack" else None
+        vs = vigcrack_state(plan, tt) if plan["kind"] == "vigcrack" else None
 
         busy = state in ("absorb", "process")
         color = MG if busy else (GR if state == "done" else CY)
@@ -506,7 +699,9 @@ def main():
         screen.blit(title, (W // 2 - title.get_width() // 2, 18))
         draw_tabs(screen, f_sm, algo, mouse, libre)
 
-        if algo == 3:                                   # Challenge : le cube prend la place de l'ancien tableau
+        if algo == 5 and state in ("idle", "done"):
+            pass                                        # le texte prend toute la fenêtre
+        elif algo == 3:                                 # Challenge : le cube prend la place de l'ancien tableau
             draw_cube(screen, -0.5, ay, 700, 262, 60 + (6 * math.sin(now * 8) if busy else 0), color)
         else:
             draw_cube(screen, -0.5, ay, 270, 270, 85 + (8 * math.sin(now * 8) if busy else 0), color)
@@ -569,6 +764,26 @@ def main():
             draw_disk(screen, f_sm, f_mid, 700, 270, angle, MG, hi, center)
             legend(screen, f_sm, 560, 112, MG, "ENTRÉE")
             legend(screen, f_sm, 770, 112, GR, "SORTIE")
+        elif plan["kind"] == "vigcrack":
+            an_, ph = plan["an"], vs["phase"]
+            if ph == "attente":
+                if state == "idle":                     # le texte chiffré en entier, à lire avant de casser
+                    nl_ = sum(c in A for c in plan["t"])
+                    scroll = draw_texte_panel(screen, f_sm, f_xs, f"TEXTE CHIFFRÉ · {nl_} LETTRES", plan["t"], scroll, MG,
+                                              sel == "texte")
+            elif ph in ("essais", "verrou"):
+                draw_vig_essais(screen, f_xs, f_sm, an_, vs["idx"], ph == "verrou")
+                draw_meter(screen, f_xs, an_["essais"][vs["idx"]]["score"], an_["essais"][vs["rb"]]["score"],
+                           ph == "verrou")
+            elif ph == "colonnes":
+                draw_vig_colonnes(screen, f_xs, f_sm, an_, vs["idx"], vs["frac"], vs["n_cle"])
+            elif state == "done":                       # le texte déchiffré en entier
+                scroll = draw_texte_panel(screen, f_sm, f_xs, f"TEXTE DÉCHIFFRÉ · CLÉ {an_['cle']} · L = {an_['L']}",
+                                          an_["clair"], scroll, GR)
+            else:
+                draw_vig_fin(screen, f_sm, an_, vs["rev"])
+        elif plan["kind"] == "vig":
+            draw_vigenere(screen, f_sm, f_mid, 700, 270, plan, tt, act)
         elif plan["kind"] == "wires":
             n_w = int(26 * min(1.0, tt / SPIN)) if state == "process" else (0 if state == "absorb" else 26)
             draw_wires(screen, f_sm, 700, plan["m"], n_w, act)
@@ -586,7 +801,15 @@ def main():
                 screen.blit(s_, (x, y))
 
         # ----- ligne d'info / champ de clé -----
-        if algo in (1, 2):
+        if algo == 5:
+            if state == "done":
+                info_txt = f"FLAG : BSD{{{plan['an']['cle']}}}"
+                screen.blit(f_sm.render(info_txt, True, GR), (60, 440))
+            else:
+                nl = sum(c in A for c in plan["t"])
+                info_txt = f"{nl} lettres · L = {lv or 'auto'} · ↑/↓ = longueur"
+                screen.blit(f_sm.render(info_txt, True, GREY), (60, 440))
+        elif algo in AVEC_CLE:
             ok, msg = etat_cle(algo, cle)
             erreur = now - flash < 0.6
             screen.blit(f_sm.render("CLÉ [TAB]", True, MG if focus == "cle" else GREY), (60, 437))
@@ -594,6 +817,8 @@ def main():
             bord = ERR if erreur else (MG if focus == "cle" else DIM)
             pygame.draw.rect(screen, bord, KEY_BOX, 1, border_radius=6)
             curs = "_" if focus == "cle" and libre and int(now * 2) % 2 == 0 else ""
+            if sel == "cle" and focus == "cle" and cle:
+                pygame.draw.rect(screen, SEL_BG, (KEY_BOX.x + 8, KEY_BOX.y + 4, f_sm.size(cle)[0] + 4, 20))
             screen.blit(f_sm.render(cle + curs, True, TXT), (KEY_BOX.x + 10, KEY_BOX.y + 6))
             screen.blit(f_xs.render(msg, True, ERR if (erreur or not ok) else GREY), (60, 412))
         elif eff_mode == 1:
@@ -621,30 +846,47 @@ def main():
             erreur = now - flash < 0.6
             blink = libre and int(now * 2) % 2 == 0
             draw_key_box(screen, f_sm, f_xs, SUB_BOX, "CLÉ", cles["sub"],
-                         focus == "sub", erreur and focus == "sub", blink and focus == "sub")
+                         focus == "sub", erreur and focus == "sub", blink and focus == "sub",
+                         sel == "sub")
             draw_key_box(screen, f_sm, f_xs, COL_BOX, "MOT-CLÉ", cles["col"],
-                         focus == "col", erreur and focus == "col", blink and focus == "col")
+                         focus == "col", erreur and focus == "col", blink and focus == "col",
+                         sel == "col")
         if montre_brute:
             draw_brute_btn(screen, f_sm, brute, mouse, libre)
-        draw_mode_btn(screen, f_sm, eff_mode, mouse, algo != 3 and libre)
+        if algo == 5:
+            if state == "done":
+                draw_btn(screen, f_sm, COPY_KEY_BTN, "COPIÉ !" if now - copie["cle"] < 1.2 else "COPIER LA CLÉ",
+                         mouse, GR, libre)
+                draw_btn(screen, f_sm, COPY_TXT_BTN, "COPIÉ !" if now - copie["txt"] < 1.2 else "COPIER LE TEXTE",
+                         mouse, GR, libre)
+            elif state == "idle":
+                draw_btn(screen, f_sm, PASTE_BTN, "COLLER UN TEXTE", mouse, MG, libre)
+        else:
+            draw_mode_btn(screen, f_sm, eff_mode, mouse, algo not in (3, 5) and libre)
 
         # ----- zone de saisie (la lettre en cours est entourée au chiffrement) -----
-        pygame.draw.rect(screen, (0, 0, 0), INPUT_BOX, border_radius=8)
-        actif_texte = focus == "texte" or algo not in (1, 2, 3)
-        pygame.draw.rect(screen, CY if actif_texte else DIM, INPUT_BOX, 1, border_radius=8)
-        cursor = "_" if int(now * 2) % 2 == 0 and libre and actif_texte else ""
-        screen.blit(f_mid.render(texte + cursor, True, TXT), (74, 480))
-        if act and act.get("inp") is not None and texte:
-            idx_i = min(act["inp"], len(texte) - 1)
-            x = 74 + f_mid.size(texte[:idx_i])[0]
-            w = f_mid.size(texte[idx_i])[0]
-            pygame.draw.rect(screen, MG, (x - 1, 478, w + 2, f_mid.get_height() + 4), 2, border_radius=3)
+        if algo != 5:                                   # casseur Vig. : la grande zone de texte suffit
+            pygame.draw.rect(screen, (0, 0, 0), INPUT_BOX, border_radius=8)
+            actif_texte = focus == "texte" or algo not in AVEC_CLE + (3,)
+            pygame.draw.rect(screen, CY if actif_texte else DIM, INPUT_BOX, 1, border_radius=8)
+            cursor = "_" if int(now * 2) % 2 == 0 and libre and actif_texte else ""
+            aff = texte if len(texte) <= 56 else "…" + texte[-55:]          # texte long : on voit la fin
+            if sel == "texte" and texte:
+                pygame.draw.rect(screen, SEL_BG, (72, 478, f_mid.size(aff)[0] + 4, f_mid.get_height() + 4))
+            screen.blit(f_mid.render(aff + cursor, True, TXT), (74, 480))
+            if act and act.get("inp") is not None and texte:
+                idx_i = min(act["inp"], len(texte) - 1)
+                x = 74 + f_mid.size(texte[:idx_i])[0]
+                w = f_mid.size(texte[idx_i])[0]
+                pygame.draw.rect(screen, MG, (x - 1, 478, w + 2, f_mid.get_height() + 4), 2, border_radius=3)
 
         # ----- zone de sortie -----
         pygame.draw.rect(screen, color, OUT_BOX, 1, border_radius=8)
         out, out_col = "", GR
         if state == "process":
-            if cs is not None:                      # on voit défiler chaque texte essayé
+            if vs is not None:                      # la clé se construit lettre par lettre
+                out = plan["an"]["cle"][:vs["n_cle"]]
+            elif cs is not None:                    # on voit défiler chaque texte essayé
                 out = cs[0] >= 0 and plan["cands"][cs[0]]["text"] or ""
                 out_col = GR if cs[2] else SCAN
             else:

@@ -138,3 +138,6 @@ Pour un long texte, on le fait défiler à la molette, avec PgUp / PgDn ou Débu
 Deux boutons copient le résultat en entier : COPIER LA CLÉ et COPIER LE TEXTE (le bouton affiche « COPIÉ ! »). Ctrl+C copie aussi le texte déchiffré complet.
 
 <img width="1399" height="924" alt="image" src="https://github.com/user-attachments/assets/3645fd0a-3e29-49a4-a061-46d443be9e33" />
+
+<img width="1401" height="961" alt="image" src="https://github.com/user-attachments/assets/7462f52a-0547-429e-8bba-64b2e7a558d8" />
+

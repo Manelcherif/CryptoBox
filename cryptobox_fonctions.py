@@ -13,6 +13,8 @@ CRACK_T0 = 0.3              # déchiffrement : délai avant le premier essai
 
 
 def normaliser(t):
+    if not isinstance(t, str):                 # sécurité : liste/tuple de morceaux -> une seule chaîne
+        t = "".join(map(str, t)) if isinstance(t, (list, tuple)) else str(t)
     t = unicodedata.normalize("NFD", t)
     return "".join(c for c in t if unicodedata.category(c) != "Mn").upper()
 
@@ -69,11 +71,13 @@ def chiffrer(algo, texte, k, cle, mode=1):
         return cesar(texte, k)
     if algo == 1:
         return substitution(texte, cle, dec)
+    if algo == 4:
+        return vigenere(texte, cle, dec)
     return transposition(texte, cle, dec)
 
 
 def cle_valide(algo, cle):
-    if algo == 1:
+    if algo in (1, 4):
         return len(lettres(cle)) >= 1
     if algo == 2:
         return len(lettres(cle)) >= 2
@@ -90,6 +94,11 @@ def etat_cle(algo, cle):
         if d == 26:
             return True, "26 lettres · clé complète"
         return True, f"{d} lettre{'s' if d > 1 else ''} · complétée avec l'alphabet"
+    if algo == 4:
+        n = len(mot)
+        if n == 0:
+            return False, "saisissez une clé (lettres A-Z)"
+        return True, f"{n} lettre{'s' if n > 1 else ''} · la clé se répète et n'avance que sur les lettres"
     n = len(mot)
     if n < 2:
         return False, "au moins 2 lettres pour les colonnes"
@@ -178,6 +187,17 @@ def build_plan(algo, texte, k, mode, cle="", ch=(CH_SUB, CH_COL)):
     t = normaliser(texte)
     steps = []
 
+    # --- CASSEUR DE VIGENÈRE : k = longueur de clé (0 = inconnue : essaie 2 à 10) ---
+    if algo == 5:
+        an = analyse_vigenere(t, k)
+        auto, L = k == 0, an["L"]
+        ct1, ct2 = 0.45, min(0.9, max(0.4, 5.0 / max(1, L)))
+        p1_end = CRACK_T0 + (len(an["essais"]) * ct1 if auto else 0.0)
+        p2_start = p1_end + (0.7 if auto else 0.2)
+        p2_end = p2_start + L * ct2
+        return dict(kind="vigcrack", algo=5, t=t, steps=[], an=an, auto=auto, ct1=ct1, ct2=ct2,
+                    p1_end=p1_end, p2_start=p2_start, p2_end=p2_end, total=p2_end + 2.6)
+
     # --- DÉCHIFFREMENT : le programme teste tous les décalages ---
     if algo == 3 or (algo == 0 and mode == -1):
         cands = candidats(algo, t, *ch) if algo == 3 else candidats(algo, t)
@@ -216,6 +236,25 @@ def build_plan(algo, texte, k, mode, cle="", ch=(CH_SUB, CH_COL)):
                 steps.append(dict(s=cur, d=0.1, inp=idx, i=None, j=None, out=ch))
                 cur += 0.1
         return dict(kind="wires", t=t, steps=steps, total=cur + 0.5, m=m)
+
+    if algo == 4:                                         # Vigenère (clé saisie)
+        mot = lettres(cle) or "A"
+        sens = 1 if mode == 1 else -1
+        cur, n, keys = SPIN + 0.2, 0, []
+        for idx, ch in enumerate(t):
+            if ch in A:
+                kl = mot[n % len(mot)]
+                n += 1                                    # la clé n'avance que sur les lettres
+                i = A.index(ch)
+                j = (i + sens * A.index(kl)) % 26
+                keys.append(kl)
+                steps.append(dict(s=cur, d=STEP, inp=idx, i=i, j=j, kl=kl, out=A[j]))
+                cur += STEP
+            else:
+                keys.append(None)
+                steps.append(dict(s=cur, d=0.1, inp=idx, i=None, j=None, kl=None, out=ch))
+                cur += 0.1
+        return dict(kind="vig", t=t, steps=steps, total=cur + 0.5, mot=mot, keys=keys, mode=mode)
 
     return grid_plan(t, lettres(cle), mode)              # transposition (mot-clé saisi)
 
@@ -259,3 +298,110 @@ def crack_state(plan, tt):
     rb = max(range(idx + 1), key=lambda i: cands[i]["raw"])
     return idx, rb, False, x - idx
 
+
+
+# ---------- Vigenère (TP2 partie A) ----------
+def vigenere(texte, cle, dechiffrer=False):
+    """Vigenère : tout en majuscules sans accents ; espaces, chiffres et ponctuation sont recopiés
+    tels quels ; la clé n'avance que sur les lettres."""
+    t, mot = normaliser(texte), lettres(cle)
+    if not mot:
+        return t
+    sens = -1 if dechiffrer else 1
+    out, i = [], 0                                   # i = nombre de lettres déjà traitées
+    for c in t:
+        if c in A:
+            out.append(A[(A.index(c) + sens * A.index(mot[i % len(mot)])) % 26])
+            i += 1                                   # la clé n'avance que sur une lettre
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+# ---------- Casseur de Vigenère (TP2 partie B) ----------
+def colonnes_vigenere(texte, L):
+    """Garde seulement les lettres, puis les range en L colonnes (lettres 1, 1+L, 1+2L... = colonne 1)."""
+    lt = "".join(c for c in normaliser(texte) if c in A)
+    return [lt[c::L] for c in range(L)]
+
+
+def lettre_frequente(colonne):
+    """Lettre la plus fréquente d'une colonne (c'est un E chiffré). Égalité : ordre alphabétique."""
+    if not colonne:
+        return "E"
+    freq = {c: colonne.count(c) for c in set(colonne)}
+    top = max(freq.values())
+    return min(c for c in freq if freq[c] == top)
+
+
+def lettre_cle(colonne):
+    """Décalage = lettre la plus fréquente - E (mod 26) ; la lettre de clé est la lettre de ce rang."""
+    return A[(A.index(lettre_frequente(colonne)) - A.index("E")) % 26]
+
+
+def casser_vigenere(texte, L):
+    """Retrouve la clé (L lettres) d'un texte français assez long chiffré avec Vigenère."""
+    return "".join(lettre_cle(col) for col in colonnes_vigenere(texte, L))
+
+
+def choisir_longueur(scores, marge=0.35):
+    """La plus petite longueur dont le texte est presque aussi lisible que le meilleur
+    (un multiple de la vraie longueur donne aussi un texte lisible)."""
+    meilleur = max(scores.values())
+    return next(L for L in sorted(scores) if scores[L] >= meilleur - marge)
+
+
+def longueur_cle(texte, maxi=10):
+    """Bonus : essaie L = 2..maxi et garde la plus petite longueur qui donne un texte lisible."""
+    scores = {}
+    for L in range(2, maxi + 1):
+        cle = casser_vigenere(texte, L)
+        scores[L] = lisibilite(vigenere(texte, cle, True))
+    return choisir_longueur(scores), scores
+
+
+@functools.lru_cache(maxsize=16)
+def analyse_vigenere(t, L=0):
+    """Tout ce que l'interface montre pour casser Vigenère. L = 0 : longueur inconnue (essaie 2 à 10).
+    Renvoie les essais par longueur, la longueur retenue, la clé, le texte clair et l'analyse de chaque colonne."""
+    essais = []
+    for l in ([L] if L else range(2, 11)):
+        cle = casser_vigenere(t, l)
+        clair = vigenere(t, cle, True)
+        essais.append(dict(L=l, key=cle, text=clair, raw=lisibilite(clair)))
+    lo, hi = min(e["raw"] for e in essais), max(e["raw"] for e in essais)
+    for e in essais:                                  # score 0..1 pour la jauge
+        e["score"] = (e["raw"] - lo) / (hi - lo) if hi > lo else 1.0
+    best = 0 if L else essais.index(next(e for e in essais if e["L"] == choisir_longueur(
+        {e["L"]: e["raw"] for e in essais})))
+    ch = essais[best]
+    cols = []
+    for col in colonnes_vigenere(t, ch["L"]):
+        freq = lettre_frequente(col)
+        cols.append(dict(counts=[col.count(c) for c in A], freq=freq,
+                         shift=(A.index(freq) - A.index("E")) % 26, key=lettre_cle(col)))
+    return dict(essais=essais, best=best, L=ch["L"], cle=ch["key"], clair=ch["text"], cols=cols)
+
+
+def vigcrack_state(plan, tt):
+    """Où en est le casseur de Vigenère ? Phases : attente, essais (longueurs), verrou, colonnes, fin.
+    n_cle = nombre de lettres de clé déjà trouvées ; rev = part du texte clair déjà révélée (0..1)."""
+    an, L, ess = plan["an"], plan["an"]["L"], plan["an"]["essais"]
+    if tt < CRACK_T0:
+        return dict(phase="attente", idx=-1, frac=0.0, n_cle=0, rev=0.0, rb=-1)
+    if plan["auto"] and tt < plan["p1_end"]:
+        x = (tt - CRACK_T0) / plan["ct1"]
+        idx = min(len(ess) - 1, int(x))
+        rb = max(range(idx + 1), key=lambda i: ess[i]["raw"])
+        return dict(phase="essais", idx=idx, frac=x - idx, n_cle=0, rev=0.0, rb=rb)
+    if tt < plan["p2_start"]:
+        if not plan["auto"]:                          # longueur donnée : rien à chercher
+            return dict(phase="attente", idx=-1, frac=0.0, n_cle=0, rev=0.0, rb=-1)
+        return dict(phase="verrou", idx=an["best"], frac=1.0, n_cle=0, rev=0.0, rb=an["best"])
+    if tt < plan["p2_end"]:
+        x = (tt - plan["p2_start"]) / plan["ct2"]
+        idx = min(L - 1, int(x))
+        return dict(phase="colonnes", idx=idx, frac=x - idx, n_cle=idx + (1 if x - idx >= 0.75 else 0),
+                    rev=0.0, rb=an["best"])
+    return dict(phase="fin", idx=L - 1, frac=1.0, n_cle=L, rb=an["best"],
+                rev=min(1.0, (tt - plan["p2_end"]) / 1.5))

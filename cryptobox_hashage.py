@@ -1,9 +1,3 @@
-
-"""CryptoBox - onglet Empreintes SHA-256.
-Empreinte texte, empreinte fichier, comparaison de fichiers
-et force brute configurable pour les empreintes SHA-256.
-"""
-
 import functools
 import hashlib
 import itertools
@@ -71,6 +65,72 @@ def comparer_fichiers(chemin1, chemin2):
 
 
 # --------------------------------------------------
+# RECHERCHE AUTOMATIQUE (longueur + alphabet inconnus)
+# --------------------------------------------------
+
+# Alphabets usuels essayés par la recherche automatique, du plus petit
+# au plus grand (ce qui donne de toute façon la priorité aux espaces
+# de recherche les moins coûteux, quelle que soit la longueur).
+CANDIDATS_ALPHABETS = [
+    ("0-9", "0123456789"),
+    ("A-Z", A),
+    ("a-z", A.lower()),
+    ("A-Z0-9", A + "0123456789"),
+    ("a-z0-9", A.lower() + "0123456789"),
+    ("A-Za-z", A + A.lower()),
+    ("A-Za-z0-9", A + A.lower() + "0123456789"),
+]
+
+LONGUEUR_AUTO_MAX = 6
+
+# Budget total (nombre d'empreintes calculées, toutes tentatives
+# confondues) pour la recherche automatique : au-delà, on arrête plutôt
+# que de bloquer l'interface trop longtemps.
+BUDGET_AUTO = 40_000_000
+
+
+def casser_motdepasse_auto(empreinte_cible,
+                            longueur_max=LONGUEUR_AUTO_MAX,
+                            budget=BUDGET_AUTO):
+    """
+    Essaie de deviner à la fois la longueur et l'alphabet du mot de
+    passe, sans se limiter à 4 lettres majuscules.
+
+    Parcourt toutes les combinaisons (longueur, alphabet) possibles,
+    des longueurs 1 à longueur_max, pour chacun des alphabets usuels
+    (chiffres, minuscules, majuscules, et leurs combinaisons), en
+    commençant par les espaces de recherche les plus petits.
+    S'arrête dès qu'une empreinte correspond.
+
+    Renvoie (mot, longueur, nom_alphabet, essais_totaux), ou
+    (None, None, None, essais_totaux) si rien n'est trouvé dans le
+    budget alloué.
+    """
+
+    combos = [
+        (longueur, nom, alphabet, len(alphabet) ** longueur)
+        for longueur in range(1, longueur_max + 1)
+        for nom, alphabet in CANDIDATS_ALPHABETS
+    ]
+    combos.sort(key=lambda c: c[3])
+
+    essais_totaux = 0
+
+    for longueur, nom, alphabet, taille in combos:
+
+        if taille > budget - essais_totaux:
+            break
+
+        mot, essais = casser_motdepasse(empreinte_cible, longueur, alphabet)
+        essais_totaux += essais
+
+        if mot:
+            return mot, longueur, nom, essais_totaux
+
+    return None, None, None, essais_totaux
+
+
+# --------------------------------------------------
 # FORCE BRUTE CONFIGURABLE
 # --------------------------------------------------
 
@@ -125,18 +185,6 @@ def analyser_parametres(texte):
 
 @functools.lru_cache(maxsize=16)
 def casser_motdepasse(empreinte_cible, longueur=4, alphabet=A):
-    """
-    Essaie toutes les combinaisons possibles.
-
-    Exemple :
-    AAAA, AAAB, AAAC ... ZZZZ
-
-    Renvoie :
-    (mot trouvé, nombre d'essais)
-
-    Si aucun mot ne correspond :
-    (None, nombre total d'essais)
-    """
 
     essais = 0
 
@@ -175,12 +223,39 @@ def plan_hash(sous_mode, texte):
     # EMPREINTE D'UN TEXTE
     if sous_mode == "texte":
 
+        lignes = [
+            ("TEXTE", texte if texte else "(vide)"),
+            ("SHA-256", hash_texte(texte))
+        ]
+
+        empreinte_tapee = texte.strip().lower()
+
+        if re.fullmatch(r"[0-9a-f]{64}", empreinte_tapee):
+
+            mot, longueur, nom_alpha, essais = casser_motdepasse_auto(
+                empreinte_tapee
+            )
+
+            if mot:
+                valeur = (
+                    f"{mot}  ·  {longueur} caractères ({nom_alpha})  ·  "
+                    f"{essais:,} empreintes testées"
+                ).replace(",", " ")
+            else:
+                valeur = (
+                    f"aucun mot de passe trouvé jusqu'à "
+                    f"{LONGUEUR_AUTO_MAX} caractères "
+                    f"({essais:,} empreintes testées)"
+                ).replace(",", " ")
+
+            lignes.append((
+                "MOT DE PASSE ",
+                valeur
+            ))
+
         return _plan(
             sous_mode,
-            lignes=[
-                ("TEXTE", texte if texte else "(vide)"),
-                ("SHA-256", hash_texte(texte))
-            ]
+            lignes=lignes
         )
 
     # EMPREINTE D'UN FICHIER

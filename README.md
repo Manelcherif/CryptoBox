@@ -30,6 +30,26 @@ Empreintes	Empreintes SHA-256	See below.
 
 All the RSA here is "textbook RSA" done by hand (trial division to factor n, extended Euclid for the modular inverse, repeated multiplication for m^e mod n) rather than a real cryptographic library — intentionally slow and transparent, with small bounds (n ≤ 99 999 for Cadenas RSA, n ≤ 10^12 for the two RSA-cracking tabs) so the brute-force steps stay fast enough to animate.
 
+Cadenas RSA tab, in detail
+
+This tab is the "story" version of RSA: Alice, Bob and an eavesdropper Ève, with a little animated lock (cadenas) travelling between them. Unlike Flag RSA/Casseur RSA (where you're handed n and have to factor it), here you choose the keys directly.
+
+Keys. Three fields, cycled with TAB (texte → p → q → e → texte):
+
+p, q — two distinct prime numbers; n = p × q must be > 25 (so every letter A–Z has a code) and ≤ 99 999 (CAD_MAX_N), because d is found by trying d = 1, 2, 3… one at a time until e × d ≡ 1 (mod φ(n)) — a real brute-force loop, kept fast by capping n.
+e — the public exponent; must satisfy 2 ≤ e < φ(n) and share no common factor with φ(n) = (p-1)(q-1).
+
+Whenever the three are valid, the app shows you both keys at once: the public key (n, e) and the private key d — this tab is for seeing how the keys relate, not for keeping d secret.
+
+Input, and the two things you can type. Press the mode button to switch between CHIFFRER (encrypt) and DÉCHIFFRER (decrypt), then type into the text field:
+
+A plain word (letters A–Z) to encrypt. Each letter is mapped to a number 1–26 (A=1 … Z=26), then raised to e mod n one block at a time. The result you get back starts with M: followed by the space-separated encrypted blocks, e.g. M: 12045 998 ... — copy that.
+That same M: ... string, pasted back in while in DÉCHIFFRER mode: the app recognizes the M: prefix, raises each block to d mod n, and maps the numbers back to letters.
+Or just raw numbers (any length, separated by anything non-numeric), in either mode, treated as individual blocks to encrypt/decrypt directly — each block must stay smaller than n. Spaces and punctuation in the input are copied through unchanged.
+
+The animation, once you press Enter, plays one block at a time (about 4.5s each, after a 2.5s intro): Alice picks the public key, the message block is locked and shown going through m^e mod n = c, the locked box travels across to Bob while Ève (who only ever sees the box, never the private key) looks on, and finally Bob unlocks it with d to reveal the result. Press Enter again to skip straight to the full result if you don't want to wait block by block.
+
+
 Empreintes SHA-256 tab, in detail
 
 Four sous-modes, cycled with TAB:

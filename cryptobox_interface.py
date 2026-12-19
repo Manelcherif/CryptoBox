@@ -6,6 +6,10 @@ from cryptobox_fonctions import (A, CH_MSG, CH_SUB, CH_COL, SPIN, lettres, etat_
                                  rsacrack_state, flag_rsa, RSA_FLAG_TXT, RSA_DEMO_TXT, puissance_mod)
 from cryptobox_cadenas import draw_cadenas, draw_champs, CHAMPS_RSA
 from cryptobox_hashage import draw_hash, SOUS_MODES, SOUS_AIDE
+from cryptobox_interro import (draw_interro, draw_apercu, draw_champs_interro, lancer_interro, exporter_readme,
+                               texte_interro, ouvrir_dialogue, lire_dialogue, appliquer_depots,
+                               INTERRO_MODES, INTERRO_AIDE, INTERRO_DEFAUT, INTERRO_ONGLETS, CHAMPS_PATH,
+                               BOITES_PATH, BTN_TRACE, BTN_DOSS)
 
 W, H = 940, 620
 CY, MG, GR = (0, 229, 255), (255, 43, 214), (57, 255, 136)
@@ -13,23 +17,25 @@ BG, DIM, TXT = (7, 11, 22), (20, 34, 60), (216, 246, 255)
 GREY, LINE = (127, 163, 184), (40, 70, 110)
 SCAN = (150, 170, 190)
 ERR = (255, 90, 90)
+GOLD_I = (255, 200, 60)
 SEL_BG = (0, 90, 160)       # fond de la sélection (Ctrl+A)
 TINT_IN, TINT_OUT, TINT_DONE = (90, 15, 80), (10, 90, 45), (8, 40, 25)
 
 # ---------- Liste des algos (l'indice = le numéro utilisé partout dans le code) ----------
 ALGOS = ["César", "Substitution", "Transposition", "Challenge", "Vigenère", "Casseur Vig.",
-         "Flag RSA", "Casseur RSA", "Cadenas RSA", "Empreintes SHA-256"]
+         "Flag RSA", "Casseur RSA", "Cadenas RSA", "Empreintes SHA-256", "L'interro"]
 ALGO_DESC = ["Décalage de l'alphabet", "Alphabet mélangé", "Mélange des colonnes",
              "3 couches à retirer", "Clé qui se répète", "Retrouve la clé",
              "n, d : chiffre / déchiffre", "n, e : chiffre / factorise n",
-             "BRO1, Alice et le cadenas", "Texte, fichier, comparaison, bonus"]
+             "BRO1, Alice et le cadenas", "Texte, fichier, comparaison, bonus",
+             "Trace, scores, Vigenère, code"]
 GROUPES = [("CLASSIQUES", [0, 1, 2, 4]),
            ("CASSEURS & CHALLENGES", [3, 5]),
            ("RSA", [6, 7, 8]),
-           ("EMPREINTES", [9])]
+           ("EMPREINTES & ENQUÊTE", [9, 10])]
 AVEC_CLE = (1, 2, 4)        # onglets qui ont un champ de clé saisi au clavier
-KEY_LABEL = ["Décalage", "Clé", "Clé", "Décalage", "Clé", "Longueur", "Clé privée", "Clé privée", "Clé", "Mode"]
-KEY_NAME = ["décalage", "clé", "clé", "décalage", "clé", "longueur", "clé privée", "clé privée", "clé", "mode"]
+KEY_LABEL = ["Décalage", "Clé", "Clé", "Décalage", "Clé", "Longueur", "Clé privée", "Clé privée", "Clé", "Mode", "Mode"]
+KEY_NAME = ["décalage", "clé", "clé", "décalage", "clé", "longueur", "clé privée", "clé privée", "clé", "mode", "mode"]
 DEMO_TXT = "Bonjour CryptoBox"
 # Texte de démonstration du casseur : du français chiffré avec Vigenère
 # >>> REMETS ICI TON TEXTE (les morceaux entre guillemets, séparés par des virgules) <<<
@@ -40,7 +46,8 @@ DEMO_VIG = "".join([        # liste + join : reste une chaîne même si un forma
 # Flag RSA : "n d c1 c2 ..."  ·  Casseur RSA : "n e c1 c2 ..."  (n et d/e vont dans leurs champs)
 PRESETS = {3: CH_MSG, 5: DEMO_VIG, 6: RSA_FLAG_TXT, 7: RSA_DEMO_TXT}
 AUTO = (3, 5)               # pas de bouton CHIFFRER / DÉCHIFFRER (déchiffrent toujours)
-SANS_MODE = (9,)            # Seules les Empreintes SHA-256 n’ont pas de bouton de mode
+SANS_MODE = (9, 10)         # Empreintes SHA-256 et L'interro : pas de bouton de mode (TAB change de sous-mode)
+LONG = (9, 10)              # onglets dont la saisie peut être longue (chemins, empreintes, message)
 BIG = (5, 6, 7)             # onglets avec la grande zone de texte (à faire défiler)
 RSA_ALGOS = (6, 7)          # onglets RSA : champs N et D (6) / N et E (7) + blocs ou message dans la zone de texte
 
@@ -511,16 +518,22 @@ def draw_menu_btn(surf, f_sm, f_xs, algo, ouvert, mouse, enabled):
     surf.blit(d, (r.right - 14 - d.get_width(), r.y + 10))
 
 
-def draw_menu(surf, f_sm, f_xs, algo, mouse):
-    """Voile sombre + cartes rangées par catégorie."""
+def draw_menu(surf, f_sm, f_xs, algo, mouse, p=1.0):
+    """Voile sombre + cartes rangées par catégorie. p = 0..1 : le menu descend de sous la barre."""
+    e = ease(p)
+    dy = -int((1 - e) * (H - 110))                       # décalage vertical pendant la glissade
     voile = pygame.Surface((W, H), pygame.SRCALPHA)
-    voile.fill((7, 11, 22, 238))
+    voile.fill((7, 11, 22, int(238 * e)))
     surf.blit(voile, (0, 0))
+    ancien_clip = surf.get_clip()
+    surf.set_clip(pygame.Rect(0, 108, W, H - 108))       # les cartes sortent de dessous la barre
     titres, cartes = menu_layout()
     for nom, y in titres:
+        y += dy
         surf.blit(f_xs.render(nom, True, MG), (60, y))
         pygame.draw.line(surf, LINE, (60 + f_xs.size(nom)[0] + 10, y + 7), (880, y + 7))
     for i, r in cartes:
+        r = r.move(0, dy)
         actif, survol = i == algo, r.collidepoint(mouse)
         if actif or survol:
             pygame.draw.rect(surf, (0, 50, 60) if actif else (14, 28, 50), r, border_radius=8)
@@ -528,6 +541,7 @@ def draw_menu(surf, f_sm, f_xs, algo, mouse):
                          2 if actif else 1, border_radius=8)
         surf.blit(f_sm.render(ALGOS[i], True, CY if actif else TXT), (r.x + 14, r.y + 9))
         surf.blit(f_xs.render(ALGO_DESC[i], True, GREY), (r.x + 14, r.y + 31))
+    surf.set_clip(ancien_clip)
 
 
 # ---------- Interface : boutons + champ clé ----------
@@ -537,6 +551,8 @@ RSA_MODE_BTN = pygame.Rect(470, 432, 200, 28)  # onglets RSA : CHIFFRER / DÉCHI
 COPY_KEY_BTN = pygame.Rect(470, 432, 200, 28)  # casseur Vigenère : copier la clé
 COPY_TXT_BTN = pygame.Rect(680, 432, 200, 28)  # casseurs : copier tout le texte
 PASTE_BTN = pygame.Rect(680, 432, 200, 28)     # casseurs : coller le texte
+README_BTN = pygame.Rect(470, 588, 200, 26)    # L'interro : enregistrer README_scores.md
+COPYMD_BTN = pygame.Rect(680, 588, 200, 26)    # L'interro : copier le README
 KEY_BOX = pygame.Rect(170, 430, 490, 30)       # champ de saisie de la clé (substitution / transposition)
 INPUT_BOX = pygame.Rect(60, 470, 820, 44)
 OUT_BOX = pygame.Rect(60, 530, 820, 50)
@@ -554,7 +570,10 @@ def separer_rsa(txt):
 
 
 def texte_plan(algo, cles, texte):
-    """Texte envoyé à build_plan : pour le RSA, 'n x texte' reconstitué depuis les champs N et D/E."""
+    """Texte envoyé à build_plan : pour le RSA, 'n x texte' reconstitué depuis les champs N et D/E ;
+    pour L'interro, « trace | dossier | message » reconstitué depuis les champs."""
+    if algo == 10:
+        return texte_interro(cles["interro_mode"], cles, texte)
     if algo in RSA_ALGOS:
         return f"{cles['n'] or 0} {cles['x'] or 0} {texte}"
     return texte
@@ -572,6 +591,8 @@ def resultat_plan(p0, algo, texte, k, cle, eff):
         return an["sortie"] if an.get("enc") else str(an["d"])
     if kind == "cadenas":
         return p0["sortie"]
+    if kind == "interro":
+        return coupe(p0["resultat"])
     if kind == "hash":
         if p0["sous_mode"] == "bonus":
             return p0["mot"] or "AUCUN"
@@ -603,6 +624,8 @@ def cle_algo(algo, cles):
         return " ".join(cles[c] for c in "pqe")
     if algo == 9:
         return cles.get("hash_mode", "texte")
+    if algo == 10:
+        return cles.get("interro_mode", "enquete")
     return cles.get(algo, "")
 
 
@@ -683,17 +706,38 @@ def main():
             "sub": CH_SUB, "col": CH_COL,                    # clés du challenge (couches 2 et 1)
             "p": "53", "q": "61", "e": "17",                 # Cadenas RSA : p, q premiers et e (n = p x q)
             "n": "", "x": "",                                # Flag / Casseur RSA : n et d (ou e)
-            "hash_mode": "texte"}                            # Empreintes SHA-256 : sous-mode actif
+            "hash_mode": "texte",                            # Empreintes SHA-256 : sous-mode actif
+            "interro_mode": "enquete",                       # L'interro : sous-mode actif
+            "i_trace": "", "i_dossier": "",                  # L'interro : image de la trace, dossier d'empreintes
+            "i_memo": {}}                                    # L'interro : zone du bas mémorisée par sous-mode                            # Empreintes SHA-256 : sous-mode actif
     focus, flash = "texte", -9.0                           # champ qui reçoit le clavier · erreur clé
     sel = None                       # champ entièrement sélectionné (Ctrl+A) : "texte", "cle", "sub", "col", "n", "x" ou None
     brute = False                    # César déchiffrement : True = tableau des 25 clés
     menu = False                     # menu des algos ouvert ?
+    menu_p = 0.0                     # avancement de la glissade du menu (0 = fermé, 1 = ouvert)
     state, t0 = "idle", 0.0          # idle · absorb · process · done
     result, shown = "", ""
     flies, ay = [], 0.0
+    attend = False                   # L'interro : ENTRÉE pressée, on attend la fin du calcul des scores
+    msg_md = ""                      # résultat du dernier « ENREGISTRER README »
+    info_msg, info_t = "", -9.0      # petit message temporaire (dépôt de fichier, sélecteur…)
+
+    def mode_interro(nouveau):
+        """Change de sous-mode de L'interro ; chaque mode garde sa propre zone de saisie."""
+        nonlocal texte, state, shown, attend, focus
+        ancien = cles["interro_mode"]
+        if nouveau == ancien:
+            return
+        cles["i_memo"][ancien] = texte
+        cles["interro_mode"] = nouveau
+        texte = cles["i_memo"].get(nouveau, INTERRO_DEFAUT[nouveau])
+        attend = False
+        state, shown = "idle", ""
+        focus = "texte" if nouveau == "dechiffrer" else ("trace" if not cles["i_trace"] else
+                                                       "dossier" if not cles["i_dossier"] else "texte")
     texte_clair = ""                 # casseurs : texte complet à copier (clair, ou blocs chiffrés en RSA)
     scroll, sk = 0, None             # défilement de la zone de lecture · ce qui l'a remis à 0
-    copie = {"cle": -9.0, "txt": -9.0}   # instant du dernier clic sur COPIER (message « COPIÉ ! »)
+    copie = {"cle": -9.0, "txt": -9.0, "md": -9.0}   # instant du dernier clic sur COPIER (message « COPIÉ ! »)
 
     while True:
         now = time.time()
@@ -701,9 +745,15 @@ def main():
         mouse = pygame.mouse.get_pos()
         libre = state in ("idle", "done")
 
+        drops = []                                     # fichiers / dossiers lâchés dans la fenêtre pendant cette image
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 pygame.quit(); return
+
+            if e.type == pygame.DROPFILE:
+                if algo == 10 and cles["interro_mode"] != "dechiffrer":
+                    drops.append(e.file)
+                continue
 
             if e.type == pygame.MOUSEWHEEL and algo in BIG and not menu:
                 scroll -= e.y * 3
@@ -734,11 +784,16 @@ def main():
                     else:
                         if ancien in PRESETS:
                             mode = 1
-                        if texte in PRESETS.values() or ancien in RSA_ALGOS:
+                        if texte in PRESETS.values() or ancien in RSA_ALGOS or ancien == 10:
                             texte = DEMO_TXT
-                        texte = texte[:4000 if algo == 9 else 22]
+                        texte = texte[:4000 if algo in LONG else 22]
                     if not (algo in AVEC_CLE and focus == "cle"):
                         focus = "texte"
+                    if algo == 10:
+                        texte = cles["i_memo"].get(cles["interro_mode"], INTERRO_DEFAUT[cles["interro_mode"]])
+                        attend = False
+                        if cles["interro_mode"] != "dechiffrer":
+                            focus = "trace" if not cles["i_trace"] else "dossier" if not cles["i_dossier"] else "texte"
                     if algo == 8:
                         mode = 1
                         texte = "9"
@@ -755,6 +810,23 @@ def main():
                         col = coller()[:4000]
                         if col:
                             texte, state, shown = col, "idle", ""
+                if algo == 10:
+                    for m_, r_ in INTERRO_ONGLETS.items():
+                        if r_.collidepoint(e.pos):
+                            mode_interro(m_)
+                    if cles["interro_mode"] != "dechiffrer":
+                        if BTN_TRACE.collidepoint(e.pos):
+                            ouvrir_dialogue("trace")
+                        elif BTN_DOSS.collidepoint(e.pos):
+                            ouvrir_dialogue("dossier")
+                if algo == 10 and state == "done":
+                    if COPYMD_BTN.collidepoint(e.pos):
+                        copier(texte_clair)
+                        copie["txt"] = now
+                    elif README_BTN.collidepoint(e.pos) and plan.get("exportable"):
+                        fichiers, err_md = exporter_readme(plan)
+                        msg_md = "ÉCHEC : " + err_md[:40] if err_md else "ENREGISTRÉ : " + ", ".join(fichiers)
+                        copie["md"] = now
                 rect_mode = RSA_MODE_BTN if algo in RSA_ALGOS else MODE_BTN
                 if rect_mode.collidepoint(e.pos) and algo not in AUTO and algo not in SANS_MODE:
                     if algo in RSA_ALGOS:                 # RSA : le résultat devient la nouvelle entrée
@@ -780,6 +852,9 @@ def main():
                     focus = "sub"
                 elif algo == 3 and COL_BOX.collidepoint(e.pos):
                     focus = "col"
+                elif algo == 10 and cles["interro_mode"] != "dechiffrer" and \
+                        any(r.collidepoint(e.pos) for r in BOITES_PATH.values()):
+                    focus = next(nom for nom, r in BOITES_PATH.items() if r.collidepoint(e.pos))
                 elif algo == 8 and any(r.collidepoint(e.pos) for r in CHAMPS_RSA.values()):
                     focus = next(nom for nom, r in CHAMPS_RSA.items() if r.collidepoint(e.pos))
                 elif algo in RSA_ALGOS and any(r.collidepoint(e.pos) for r in CHAMPS_NX.values()):
@@ -796,6 +871,9 @@ def main():
                 if e.key == pygame.K_F1 and libre:        # F1 : ouvre / ferme le menu
                     menu = not menu
                     continue
+                if e.key == pygame.K_F2 and libre and algo == 10 and not menu:   # F2 : sous-mode suivant
+                    mode_interro(INTERRO_MODES[(INTERRO_MODES.index(cles["interro_mode"]) + 1) % 3])
+                    continue
                 if e.key == pygame.K_ESCAPE:
                     menu = False
                     continue
@@ -810,8 +888,9 @@ def main():
                 kc = (algo if (algo in AVEC_CLE and focus == "cle")
                       else focus if (algo == 3 and focus in ("sub", "col"))
                       else focus if (algo == 8 and focus in CHAMPS_RSA)
-                      else focus if (algo in RSA_ALGOS and focus in CHAMPS_NX) else None)
-                cle_act = cles[kc] if kc is not None else ""     # contenu du champ de clé actif
+                      else focus if (algo in RSA_ALGOS and focus in CHAMPS_NX)
+                      else focus if (algo == 10 and focus in CHAMPS_PATH) else None)
+                cle_act = (cles["i_" + kc] if kc in CHAMPS_PATH else cles[kc]) if kc is not None else ""   # champ actif
                 ctrl = e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META)
                 dans_cle = kc is not None
                 cible = focus if dans_cle else "texte"           # champ qui reçoit le clavier
@@ -821,7 +900,7 @@ def main():
                         sel = cible
                 elif ctrl and e.key == pygame.K_c:        # Ctrl+C : résultat affiché, sinon champ actif
                     if state == "done" and result:
-                        copier(texte_clair if algo in BIG else result)
+                        copier(texte_clair if (algo in BIG or algo == 10) else result)
                         copie["txt"] = now
                     else:
                         champ = cle_act if dans_cle else texte
@@ -833,7 +912,7 @@ def main():
                         if champ:
                             copier(champ)
                             if dans_cle:
-                                cles[kc] = ""
+                                cles["i_" + kc if kc in CHAMPS_PATH else kc] = ""
                             else:
                                 texte = ""
                             state, shown = ("idle", "") if state == "done" else (state, shown)
@@ -851,6 +930,10 @@ def main():
                                     col = (nb or [""])[0][:13]
                                     if col:
                                         cles[kc] = col
+                            elif kc in CHAMPS_PATH:
+                                col = col.strip().strip('"').strip("'")[:300]
+                                if col:
+                                    cles["i_" + kc] = col
                             elif kc in CHAMPS_RSA:
                                 col = "".join(c for c in col if c in "0123456789")[:6]
                                 if col:
@@ -860,7 +943,7 @@ def main():
                                 if col:
                                     cles[kc] = col
                         else:
-                            col = col[:4000 if algo in BIG or algo == 9 else 22]
+                            col = col[:4000 if algo in BIG or algo in LONG else 22]
                             if col:
                                 texte = col
                         if col and state == "done":
@@ -884,6 +967,10 @@ def main():
                     elif algo in RSA_ALGOS:               # texte -> N -> D/E -> texte
                         ordre_f = ["texte", "n", "x"]
                         focus = ordre_f[(ordre_f.index(focus) + 1) % 3] if focus in ordre_f else "texte"
+                    elif algo == 10:                      # L'interro : TAB passe d'un champ à l'autre
+                        if cles["interro_mode"] != "dechiffrer":
+                            ordre_f = ["trace", "dossier"] + (["texte"] if cles["interro_mode"] == "enquete" else [])
+                            focus = ordre_f[(ordre_f.index(focus) + 1) % len(ordre_f)] if focus in ordre_f else "trace"
                     elif algo == 9:                       # Empreintes SHA-256 : TAB change de sous-mode
                         i = SOUS_MODES.index(cles["hash_mode"])
                         cles["hash_mode"] = SOUS_MODES[(i + 1) % len(SOUS_MODES)]
@@ -893,7 +980,7 @@ def main():
                             state, shown = "idle", ""
                 elif e.key == pygame.K_RETURN:
                     sel = None
-                    if not texte.strip() and not (algo == 9 and cles["hash_mode"] == "bonus"):
+                    if not texte.strip() and not (algo == 9 and cles["hash_mode"] == "bonus") and algo != 10:
                         pass
                     elif algo == 3 and not lettres(cles["sub"]):
                         flash, focus = now, "sub"         # clé de substitution manquante
@@ -903,9 +990,17 @@ def main():
                         flash = now                       # clé manquante : le champ clignote en rouge
                         focus = "cle"
                     else:
+                        if algo == 10:
+                            lancer_interro(cle, texte_plan(algo, cles, texte))   # démarre le calcul des scores (thread)
                         p0 = build_plan(algo, texte_plan(algo, cles, texte), lv if algo == 5 else k, eff, cle,
                                         (cles["sub"], cles["col"]))
-                        if p0["kind"] == "cadenas" and p0["err"]:
+                        if p0["kind"] == "interro" and p0["err"]:
+                            flash = now                   # chemin invalide : le message rouge explique pourquoi
+                            if p0.get("guide") is not None:
+                                focus = "trace" if not p0["guide"][0] else "dossier"
+                        elif p0["kind"] == "interro" and not p0["pret"]:
+                            attend = True                 # scores en cours : l'animation démarre à la fin
+                        elif p0["kind"] == "cadenas" and p0["err"]:
                             flash = now                   # p, q ou e invalides : le message rouge explique pourquoi
                         elif p0["kind"] == "rsacrack" and p0["an"]["err"]:
                             pass                          # texte RSA invalide : le message rouge est sur la ligne d'info
@@ -914,13 +1009,21 @@ def main():
                         else:
                             result = resultat_plan(p0, algo, texte, k, cle, eff)
                             texte_clair = (p0["an"]["clair"] if p0["kind"] == "vigcrack"
-                                           else p0["an"]["sortie"] if p0["kind"] == "rsacrack" else "")
+                                           else p0["an"]["sortie"] if p0["kind"] == "rsacrack"
+                                           else p0["readme"] if p0["kind"] == "interro" else "")
                             state, t0 = "absorb", now
                             flies = [{"c": c, "x": 60 + i * 16, "d": i * 0.05} for i, c in enumerate(texte[:22])]
                 else:
                     changed = True
                     if dans_cle:
-                        if e.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                        if kc in CHAMPS_PATH:                            # chemins : texte libre, jusqu'à 300 caractères
+                            if e.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                                cles["i_" + kc] = "" if tout else cle_act[:-1]
+                            elif e.unicode and e.unicode.isprintable() and (tout or len(cle_act) < 300):
+                                cles["i_" + kc] = ("" if tout else cle_act) + e.unicode
+                            else:
+                                changed = False
+                        elif e.key in (pygame.K_BACKSPACE, pygame.K_DELETE):
                             cles[kc] = "" if tout else cle_act[:-1]      # sélection : tout effacer
                         else:
                             if kc in CHAMPS_RSA or kc in CHAMPS_NX:      # chiffres uniquement
@@ -946,7 +1049,7 @@ def main():
                         scroll = {pygame.K_PAGEUP: scroll - 10, pygame.K_PAGEDOWN: scroll + 10,
                                   pygame.K_HOME: 0, pygame.K_END: 10 ** 6}[e.key]
                         changed = False
-                    elif e.unicode and e.unicode.isprintable() and len("" if tout else texte) < (4000 if algo in BIG or algo == 9 else 22):
+                    elif e.unicode and e.unicode.isprintable() and len("" if tout else texte) < (4000 if algo in BIG or algo in LONG else 22):
                         texte = ("" if tout else texte) + e.unicode      # taper remplace la sélection
                     else:
                         changed = False
@@ -955,11 +1058,38 @@ def main():
                         if state == "done":
                             state, shown = "idle", ""
 
+        if algo == 10 and libre:                      # glisser-déposer + sélecteur de fichiers
+            if drops:
+                info_msg, info_t = appliquer_depots(cles, drops), now
+                state, shown, attend = "idle", "", False
+                sel = None
+            rd = lire_dialogue()
+            if rd:
+                cible_d, chemin_d, err_d = rd
+                if chemin_d:
+                    cles["i_" + cible_d] = chemin_d
+                    state, shown, attend = "idle", "", False
+                elif err_d:
+                    info_msg, info_t = "sélecteur indisponible (tkinter) : glisse un fichier ou colle le chemin", now
+
+        menu_p = min(1.0, menu_p + dt / 0.25) if menu else max(0.0, menu_p - dt / 0.18)
+
         eff_mode = -1 if algo in AUTO else mode
         cle = cle_algo(algo, cles)
         plan = build_plan(algo, texte_plan(algo, cles, texte), lv if algo == 5 else k, eff_mode, cle,
                           (cles["sub"], cles["col"]))
         montre_brute = algo == 0 and eff_mode == -1       # le bouton FORCE BRUTE est visible
+
+        # ----- L'interro : l'animation démarre dès que les scores sont prêts -----
+        if attend:
+            if algo != 10 or plan["kind"] != "interro" or plan["err"] or not (plan["pret"] or plan["en_cours"]):
+                attend = False
+            elif plan["pret"]:
+                attend = False
+                result = resultat_plan(plan, algo, texte, k, cle, eff_mode)
+                texte_clair = plan["readme"]
+                state, t0 = "absorb", now
+                flies = [{"c": c, "x": 60 + i * 16, "d": i * 0.05} for i, c in enumerate(texte[:22])]
 
         # ----- machine à états -----
         if state == "absorb" and now - t0 > 0.9 + min(len(texte), 22) * 0.05:
@@ -1001,6 +1131,8 @@ def main():
             pass                                        # le texte prend toute la fenêtre
         elif algo == 8:
             pass                                        # Cadenas RSA : pas de cube, toute la place pour la scène
+        elif algo == 10 and cles["interro_mode"] != "dechiffrer":
+            pass                                        # L'interro : l'aperçu des images remplace le cube
         elif algo == 3:                                 # Challenge : le cube prend la place de l'ancien tableau
             draw_cube(screen, -0.5, ay, 700, 262, 60 + (6 * math.sin(now * 8) if busy else 0), color)
         else:
@@ -1109,6 +1241,10 @@ def main():
             draw_cadenas(screen, f_xs, f_sm, f_mid, plan, tt, act)
         elif plan["kind"] == "hash":
             draw_hash(screen, f_xs, f_sm, f_mid, plan, tt)
+        elif plan["kind"] == "interro":
+            draw_interro(screen, f_xs, f_sm, f_mid, plan, tt, mouse)
+            if cles["interro_mode"] != "dechiffrer":
+                draw_apercu(screen, f_xs, plan, tt, cles["i_trace"])
         elif plan["kind"] == "vig":
             draw_vigenere(screen, f_sm, f_mid, 700, 270, plan, tt, act)
         elif plan["kind"] == "wires":
@@ -1182,6 +1318,12 @@ def main():
                 couleur_c = GREY
             screen.blit(f_xs.render(msg_c, True, couleur_c), (60, 412))
             draw_champs(screen, f_sm, cles, focus, libre, now, now - flash < 0.6, sel, plan)
+        elif algo == 10:
+            if cles["interro_mode"] == "dechiffrer":
+                screen.blit(f_xs.render(f"clé [| message chiffré]  ·  F2 = autre mode  ·  ENTRÉE = déchiffrer",
+                                        True, ERR if plan.get("err") else GREY), (60, 440))
+            else:
+                draw_champs_interro(screen, f_xs, f_sm, cles, focus, libre, now, sel, mouse, now - flash < 0.6)
         elif algo == 9:
             mode_h = cles["hash_mode"]
             info_txt = f"[{mode_h.upper()}]  {SOUS_AIDE[mode_h]}  ·  TAB = changer de mode"
@@ -1218,6 +1360,16 @@ def main():
                          sel == "col")
         if montre_brute:
             draw_brute_btn(screen, f_sm, brute, mouse, libre)
+        if algo == 10 and state == "done":                  # copier / enregistrer le README
+            if plan.get("exportable"):
+                draw_btn(screen, f_sm, README_BTN, "ENREGISTRÉ !" if now - copie["md"] < 1.2 else "ENREGISTRER README",
+                         mouse, GR, libre)
+            draw_btn(screen, f_sm, COPYMD_BTN, "COPIÉ !" if now - copie["txt"] < 1.2 else "COPIER README",
+                     mouse, GR, libre)
+            if msg_md and now - copie["md"] < 5:
+                screen.blit(f_xs.render(msg_md[:62], True, GR if msg_md.startswith("ENREG") else ERR), (60, 594))
+        if algo == 10 and info_msg and now - info_t < 4:
+            screen.blit(f_xs.render(info_msg[:90], True, GOLD_I), (60, 594))
         if algo in RSA_ALGOS:                               # bouton CHIFFRER / DÉCHIFFRER à côté des champs
             draw_mode_btn(screen, f_sm, eff_mode, mouse, libre, RSA_MODE_BTN)
         if algo in BIG:
@@ -1233,9 +1385,12 @@ def main():
             draw_mode_btn(screen, f_sm, eff_mode, mouse, algo not in AUTO and libre)
 
         # ----- zone de saisie (la lettre en cours est entourée au chiffrement) -----
-        if algo not in BIG:                             # casseurs : la grande zone de texte suffit
+        if algo not in BIG and not (algo == 10 and cles["interro_mode"] == "scores"):   # (scores : pas de zone du bas)
             pygame.draw.rect(screen, (0, 0, 0), INPUT_BOX, border_radius=8)
-            actif_texte = focus == "texte" or algo not in AVEC_CLE + (3, 8)
+            actif_texte = focus == "texte" or algo not in AVEC_CLE + (3, 8, 10)
+            if algo == 10 and not texte:
+                screen.blit(f_sm.render("message chiffré à déchiffrer (vide = celui de l'énoncé)", True, (70, 100, 125)),
+                            (74, 484))
             pygame.draw.rect(screen, CY if actif_texte else DIM, INPUT_BOX, 1, border_radius=8)
             cursor = "_" if int(now * 2) % 2 == 0 and libre and actif_texte else ""
             aff = texte if len(texte) <= 56 else "…" + texte[-55:]          # texte long : on voit la fin
@@ -1272,9 +1427,9 @@ def main():
                     out = flag_rsa(an_o) if algo == 6 else f"d = {an_o['d']}"
         screen.blit(f_big.render(out, True, out_col), (74, 536))
 
-        # ----- menu des algos (par-dessus tout le reste) -----
-        if menu:
-            draw_menu(screen, f_sm, f_xs, algo, mouse)
+        # ----- menu des algos (par-dessus tout le reste ; il glisse vers le bas à l'ouverture) -----
+        if menu_p > 0:
+            draw_menu(screen, f_sm, f_xs, algo, mouse, menu_p)
             draw_menu_btn(screen, f_sm, f_xs, algo, menu, mouse, libre)   # la barre reste au-dessus du voile
 
         pygame.display.flip()

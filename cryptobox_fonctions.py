@@ -422,6 +422,11 @@ def build_plan(algo, texte, k, mode, cle="", ch=(CH_SUB, CH_COL)):
         from cryptobox_hashage import plan_hash
         return plan_hash(cle, texte)
 
+    # --- L'INTERRO (algo 10) : empreinte de doigt + Vigenère ; chemins sensibles à la casse, pas de normalisation ---
+    if algo == 10:
+        from cryptobox_interro import plan_interro
+        return plan_interro(cle, texte)
+
     t = normaliser(texte)
     steps = []
 

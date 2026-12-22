@@ -77,3 +77,128 @@ Buttons appear contextually for copying the key/result, pasting long text, runni
 <img width="1400" height="960" alt="image" src="https://github.com/user-attachments/assets/d5555992-395e-4005-8e71-5cd71724452e" />
 
 <img width="1403" height="973" alt="image" src="https://github.com/user-attachments/assets/da5ea231-ca7e-4a8c-82bd-e4cf59281320" />
+
+
+## Lancement
+```
+python cryptobox_interface.py
+```
+Ouvrir le menu (F1) puis choisir **L'interro**.
+
+## Fichiers
+
+| Fichier | Rôle dans L'interro |
+|---|---|
+| `cryptobox_interro.py` | scores, suspects et clés, affichage de l'enquête, export du rapport |
+| `cryptobox_interface.py` | champs TRACE et DOSSIER, clavier, souris, glisser-déposer, boutons |
+| `cryptobox_fonctions.py` | chiffrement de Vigenère et nettoyage des clés |
+
+## Utilisation
+1. Donner l'image de la **trace** et le **dossier** des empreintes : bouton CHOISIR, glisser-déposer ou chemin collé.
+2. Appuyer sur **ENTRÉE**.
+
+| Sous-mode (F2 ou clic) | Ce qu'il fait |
+|---|---|
+| ENQUÊTE | compare, désigne le coupable, déchiffre le message et affiche le code. La zone du bas accepte un autre message chiffré. |
+| SCORES | affiche tous les suspects avec leur score, classés à la fin |
+| VIGENÈRE | déchiffre avec une clé saisie : `CLE` ou `CLE \| message` |
+
+## Fonctionnement
+
+### 1. Suspects et clés
+Chaque image du dossier est un suspect. Sa clé vient du nom du fichier (`LAVANDE.png` ou `team10_LAVANDE.png`) ou d'un fichier `cles.txt` (`team10.png ; LAVANDE`), qui est prioritaire. La trace est exclue de la liste.
+
+### 2. Score
+1. La trace et l'empreinte sont lues en niveaux de gris et réduites de moitié.
+2. La trace est tournée de -60° à +60° par pas de 3°, soit 41 angles.
+3. Le centre de la trace tournée est cherché dans l'empreinte avec `cv2.matchTemplate` (`TM_CCOEFF_NORMED`).
+4. Le score est le meilleur résultat, et l'angle correspondant est conservé.
+
+Les 41 rotations sont calculées une seule fois pour tous les suspects. Le calcul tourne dans un thread, donc la fenêtre ne se fige pas. Une image illisible n'arrête pas les autres comparaisons.
+
+### 3. Coupable
+Le meilleur suspect est coupable si son score est strictement supérieur à **0,60**. Sinon la réponse est INCONNU. Entre 0,40 et 0,60, les suspects sont affichés en jaune comme simple repère.
+
+### 4. Déchiffrement
+Le message est déchiffré par Vigenère avec la clé du coupable. La clé n'avance que sur les lettres. Le code est le texte qui suit « LE CODE EST ».
+
+### 5. Rapport
+Le coupable est montré à côté de la trace, avec un rectangle rouge à l'endroit où elle a été prise. ENREGISTRER README produit `README_scores.md` et `coupable_annote.png` ; COPIER README copie le rapport.
+
+## Tableau des scores
+
+Seuil utilisé : **0,60** (le score doit être strictement supérieur).
+
+| Rang | Suspect | Clé | Score | Meilleur angle | Verdict |
+|---:|---|---|---:|---:|---|
+| 1 | FRAMBOISE | FRAMBOISE | 0,709 | -39° | **Coupable** |
+| 2 | CYPRES | CYPRES | 0,465 | -57° | écarté |
+| 3 | POIVRIER | POIVRIER | 0,433 | -9° | écarté |
+| 4 | LILAS | LILAS | 0,427 | -15° | écarté |
+| 5 | BAMBOU | BAMBOU | 0,422 | -60° | écarté |
+| 6 | PIVOINE | PIVOINE | 0,418 | -15° | écarté |
+| 7 | CUMIN | CUMIN | 0,417 | -57° | écarté |
+| 8 | TULIPE | TULIPE | 0,401 | -24° | écarté |
+| 9 | NOYER | NOYER | 0,395 | -6° | écarté |
+| 10 | ROMARIN | ROMARIN | 0,393 | -12° | écarté |
+| 11 | BOULEAU | BOULEAU | 0,382 | -30° | écarté |
+| 12 | MELEZ | MELEZ | 0,367 | -48° | écarté |
+| 13 | MELEZE | MELEZE | 0,367 | -48° | écarté |
+| 14 | GLYCINE | GLYCINE | 0,365 | -24° | écarté |
+| 15 | GINGEMBRE | GINGEMBRE | 0,365 | -48° | écarté |
+| 16 | CORIANDRE | CORIANDRE | 0,355 | -54° | écarté |
+| 17 | LAVANDE | LAVANDE | 0,351 | -24° | écarté |
+| 18 | CHENE | CHENE | 0,350 | -27° | écarté |
+| 19 | MIMOSA | MIMOSA | 0,338 | -42° | écarté |
+| 20 | BASILIC | BASILIC | 0,325 | -24° | écarté |
+| 21 | ERABLE | ERABLE | 0,323 | -24° | écarté |
+| 22 | SAPIN | SAPIN | 0,321 | -36° | écarté |
+| 23 | SEQUOIA | SEQUOIA | 0,318 | -42° | écarté |
+| 24 | PIMENT | PIMENT | 0,316 | -24° | écarté |
+| 25 | SAFRAN | SAFRAN | 0,316 | -9° | écarté |
+| 26 | MUSCADE | MUSCADE | 0,313 | -27° | écarté |
+| 27 | TILLEUL | TILLEUL | 0,313 | -57° | écarté |
+| 28 | JASMIN | JASMIN | 0,312 | -6° | écarté |
+| 29 | CERISIER | CERISIER | 0,310 | -27° | écarté |
+| 30 | AMANDE | AMANDE | 0,310 | -60° | écarté |
+| 31 | FIGUIER | FIGUIER | 0,310 | -27° | écarté |
+| 32 | PEUPLIER | PEUPLIER | 0,297 | -12° | écarté |
+| 33 | EBENE | EBENE | 0,272 | -33° | écarté |
+| 34 | ORCHIDEE | ORCHIDEE | 0,269 | -3° | écarté |
+| 35 | ACACIA | ACACIA | 0,267 | -30° | écarté |
+| 36 | ANIS | ANIS | 0,265 | -12° | écarté |
+| 37 | PLATANE | PLATANE | 0,261 | -18° | écarté |
+| 38 | FUSAIN | FUSAIN | 0,255 | -6° | écarté |
+| 39 | MENTHE | MENTHE | 0,249 | -27° | écarté |
+| 40 | VANILLE | VANILLE | 0,246 | -18° | écarté |
+| 41 | TAMARIN | TAMARIN | 0,237 | -36° | écarté |
+| 42 | NOISETTE | NOISETTE | 0,233 | -15° | écarté |
+| 43 | PECHER | PECHER | 0,227 | -30° | écarté |
+| 44 | COTON | COTON | 0,226 | -12° | écarté |
+| 45 | CANNELLE | CANNELLE | 0,225 | -15° | écarté |
+| 46 | ORANGER | ORANGER | 0,206 | -3° | écarté |
+| 47 | MYRTILLE | MYRTILLE | 0,201 | -15° | écarté |
+| 48 | OLIVIER | OLIVIER | 0,193 | -9° | écarté |
+| 49 | CITRON | CITRON | 0,139 | -9° | écarté |
+
+## Coupable trouvé
+
+**FRAMBOISE**, avec un score de **0,709**. C'est le seul suspect au-dessus du seuil. Sa clé Vigenère est **FRAMBOISE**.
+
+Message déchiffré :
+
+> CHIFFRER, C'EST BIEN. REVISER, C'EST MIEUX. LE SUJET RESTE DANS MON TIROIR. LE CODE EST CORNICHON.
+
+Code : **CORNICHON**, réponse : `BSD{CORNICHON}`
+
+## Piège rencontré
+
+Nous n'avons pas eu de faux doigt, puisqu'un score dépasse le seuil.
+
+Le candidat au rôle de faux jumeau est **CYPRES**, deuxième avec **0,465**. Son score est plus bas que celui du coupable, mais il n'en est pas vraiment proche : il y a 0,244 d'écart avec FRAMBOISE et il reste 0,135 sous le seuil. Le résultat n'est donc pas ambigu.
+
+On remarque aussi que plusieurs empreintes obtiennent autour de 0,40 à 0,47 sans être celle du coupable. Un score qui arrive deuxième, ou qui semble « assez haut », ne suffit pas : il faut le comparer au seuil.
+<img width="1405" height="932" alt="image" src="https://github.com/user-attachments/assets/2b548668-8975-4ca4-b0ba-c1ace0f91662" />
+<img width="1392" height="915" alt="image" src="https://github.com/user-attachments/assets/ef63a633-6f1e-4cb7-b95d-d3f16edaa8c5" />
+
+

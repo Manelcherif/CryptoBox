@@ -621,6 +621,69 @@ def draw_onglets(surf, f_xs, sous, mouse):
         _txt(surf, f_xs, INTERRO_ONGLET_TXT[m], CY if actif else GREY, r.center)
 
 
+def _grille_pleine(plan):
+    """Onglet SCORES avec des suspects : le tableau prend toute la largeur (les images sont masquées)."""
+    return (plan["sous_mode"] == "scores" and plan.get("guide") is None and not plan.get("err")
+            and not plan.get("en_cours") and bool(plan.get("suspects")))
+
+
+def _draw_tous_scores(surf, f_xs, f_sm, plan, tt):
+    """Tous les suspects à l'écran, en colonnes : liste avant ENTRÉE, scan, puis classement complet."""
+    lance = plan["pret"] and tt >= CRACK_T0
+    st = interro_state(plan, tt) if lance else None
+    if not lance:
+        liste = plan["suspects"]
+    elif st["phase"] == "scan":
+        liste = plan["scores"][:st["nb"]]                    # le tableau se remplit un par un
+    else:
+        liste = plan["classement"]                           # trié du meilleur au moins bon
+
+    n = len(plan["suspects"])
+    cols = 3 if n <= 45 else 4
+    lignes = max(1, -(-n // cols))
+    x0, y0, largeur = 60, 148, 820
+    cw = largeur // cols
+    pas = min(18, 238 // lignes)
+
+    titre = f"{n} suspect{'s' if n > 1 else ''} · seuil {_fmt_seuil()} (trait jaune)"
+    _txt(surf, f_xs, titre, GREY, (x0 + largeur // 2, 138))
+
+    for i, s in enumerate(liste):
+        col, lig = divmod(i, lignes)                         # on remplit colonne par colonne
+        x, y = x0 + col * cw, y0 + lig * pas
+        score_s = s.get("score")
+        couleur = _couleur(s) if lance else TXT
+        if lance:
+            if st["phase"] == "scan" and i == len(liste) - 1:
+                pygame.draw.rect(surf, TINT_IN, (x, y - 1, cw - 8, pas))
+                couleur = MG
+            elif st["phase"] != "scan" and s is plan["coupable"]:
+                pygame.draw.rect(surf, TINT_OUT, (x, y - 1, cw - 8, pas))
+        surf.blit(f_xs.render(f"{i + 1:>2}", True, GREY), (x + 3, y))
+        surf.blit(f_xs.render(s["nom"][:12], True, couleur), (x + 26, y))
+        if not lance:
+            surf.blit(f_xs.render((s["cle"] or "clé ?")[:12], True, GREY if s["cle"] else ERR), (x + 130, y))
+            continue
+        bx, bw = x + 112, cw - 112 - 62
+        pygame.draw.rect(surf, LINE, (bx, y + 2, bw, 8), 1)
+        if score_s is not None:
+            pygame.draw.rect(surf, couleur, (bx + 1, y + 3, int((bw - 2) * max(0.0, min(1.0, score_s))), 6))
+        tx = bx + int(bw * SEUIL)
+        pygame.draw.line(surf, GOLD, (tx, y), (tx, y + 11), 1)
+        surf.blit(f_xs.render(_fmt(score_s)[:7], True, couleur), (bx + bw + 6, y))
+
+    bas = (x0 + largeur // 2, 395)
+    if not lance:
+        _txt(surf, f_sm, "ENTRÉE : comparer la trace à chaque suspect", MG, bas)
+    elif st["phase"] == "scan":
+        _txt(surf, f_sm, f"comparaison {st['nb']} / {len(plan['scores'])}", GREY, bas)
+    elif plan["coupable"] is None:
+        _txt(surf, f_sm, f"AUCUN SCORE > {_fmt_seuil()} · FAUX DOIGT", GOLD, bas)
+    else:
+        c = plan["coupable"]
+        _txt(surf, f_sm, f"COUPABLE : {c['nom']} · clé {c['cle'] or '?'} · {_fmt(c['score'])}", GR, bas)
+
+
 def draw_interro(surf, f_xs, f_sm, f_mid, plan, tt, mouse=(0, 0)):
     """Dessine l'onglet L'interro (panneau de droite, comme l'onglet Empreintes)."""
     sous, cx = plan["sous_mode"], 700
@@ -644,6 +707,10 @@ def draw_interro(surf, f_xs, f_sm, f_mid, plan, tt, mouse=(0, 0)):
 
     if sous == "dechiffrer":
         _draw_dechiffrer(surf, f_xs, f_sm, plan, tt)
+        return
+
+    if _grille_pleine(plan):
+        _draw_tous_scores(surf, f_xs, f_sm, plan, tt)
         return
 
     if plan.get("en_cours"):
@@ -875,6 +942,8 @@ def _cadre(surf, f_xs, rect, mini, titre, col, marque=None, sous_titre=""):
 
 def draw_apercu(surf, f_xs, plan, tt, chemin_trace):
     """Trace à gauche ; à droite le suspect en cours de comparaison, puis le coupable (zone encadrée)."""
+    if _grille_pleine(plan):                                  # le tableau complet occupe cette place
+        return
     mini_t = miniature(os.path.expanduser(chemin_trace.strip().strip('"').strip("'")))
     _cadre(surf, f_xs, SLOT_TRACE, mini_t, "TRACE", MG)
     if not plan.get("pret") or tt < CRACK_T0 or not plan["scores"]:

@@ -198,6 +198,12 @@ Nous n'avons pas eu de faux doigt, puisqu'un score dépasse le seuil.
 Le candidat au rôle de faux jumeau est **CYPRES**, deuxième avec **0,465**. Son score est plus bas que celui du coupable, mais il n'en est pas vraiment proche : il y a 0,244 d'écart avec FRAMBOISE et il reste 0,135 sous le seuil. Le résultat n'est donc pas ambigu.
 
 On remarque aussi que plusieurs empreintes obtiennent autour de 0,40 à 0,47 sans être celle du coupable. Un score qui arrive deuxième, ou qui semble « assez haut », ne suffit pas : il faut le comparer au seuil.
+
+
+For the empreintes of other teams we take theme from the drive our classmates create but the images are under the name of the key without the team number   "CLE.png". So, we worked without knowing the team just the key is enough. the drive only has 49 images (not all teams are there) so we just compared it with those 49 images and had the score of themes.
+We had a little problem with the interface to make it functioning with animation and make it visible and pretty and show every result .  
+
+
 <img width="1405" height="932" alt="image" src="https://github.com/user-attachments/assets/2b548668-8975-4ca4-b0ba-c1ace0f91662" />
 <img width="1392" height="915" alt="image" src="https://github.com/user-attachments/assets/ef63a633-6f1e-4cb7-b95d-d3f16edaa8c5" />
 

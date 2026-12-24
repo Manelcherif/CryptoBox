@@ -206,5 +206,6 @@ We had a little problem with the interface to make it functioning with animation
 
 <img width="1405" height="932" alt="image" src="https://github.com/user-attachments/assets/2b548668-8975-4ca4-b0ba-c1ace0f91662" />
 <img width="1392" height="915" alt="image" src="https://github.com/user-attachments/assets/ef63a633-6f1e-4cb7-b95d-d3f16edaa8c5" />
+<img width="440" height="560" alt="image" src="https://github.com/user-attachments/assets/0da54a27-c637-4700-97df-efd7caf1805a" />
 
 
